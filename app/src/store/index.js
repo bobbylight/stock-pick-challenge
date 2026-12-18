@@ -1,5 +1,22 @@
 import { defineStore } from 'pinia'
 
+// If a company gets bought out, it stops updating mid-year. The only way we can know that is to look at
+// its last trading date. Note that stocks trading on foreign exchanges, e.g. LUN.TO, might trade on days
+// when the US market is closed (and vice versa for US stocks) which means we can't take more obvious
+// approaches:
+//   * We can't compare the history lengths for equality since a foreign exchange may trade on US holidays
+//   * We can't compare the last trade date in the histories for the same reason
+// This also returns false on days a foreign exchange is closed but the US market is open, e.g. LUN.TO on
+// Canadian holidays.
+const isActivelyTrading = (state, ticker) => {
+  const usHistory = state.history['^dji']?.history ?? []
+  const tickerHistory = state.history[ticker]?.history ?? []
+  if (usHistory.length === 0 || tickerHistory.length === 0) {
+    return false
+  }
+  return tickerHistory[tickerHistory.length - 1].date >= usHistory[usHistory.length - 1].date
+}
+
 const data = {
   loading: true,
   year: 2026,
@@ -95,7 +112,12 @@ export const useStore = defineStore('store', {
       return currentValue
     },
 
+    // A ticker that didn't trade on the latest US trading day (bought out, or closed for a
+    // foreign holiday) didn't change in value that day
     dailyChange: state => (ticker, percentage) => {
+      if (!isActivelyTrading(state, ticker)) {
+        return 0
+      }
       const tickerHistory = state.history[ticker].history
       const currentCostPerShare = tickerHistory[tickerHistory.length - 1].close
       const previousCostPerShare = tickerHistory[tickerHistory.length - 2]?.close ?? 0
@@ -117,7 +139,10 @@ export const useStore = defineStore('store', {
         // TODO: Allow for sold shares
         const ticker = position.ticker
         const tickerHistory = state.history[ticker].history
-        const targetDateClose = tickerHistory[tickerHistory.length - 2]?.close ?? 0
+        // If the ticker didn't trade on the latest US trading day, its value didn't change
+        const targetDateClose = isActivelyTrading(state, ticker)
+          ? tickerHistory[tickerHistory.length - 2]?.close ?? 0
+          : tickerHistory[tickerHistory.length - 1].close
         position.contributions.forEach(contribution => currentValue += contribution.count * targetDateClose)
       })
       return currentValue
@@ -173,25 +198,10 @@ export const useStore = defineStore('store', {
       }).format(new Date(dateTime))
     },
 
-    // If a company gets bought out, it stops updating mid-year. The only way we can know that is to look at
-    // its last trading date. Note that stocks trading on foreign exchanges, e.g. LUN.TO, might trade on days
-    // when the US market is closed (and vice versa for US stocks) which means we can't take more obvious
-    // approaches:
-    //   * We can't compare the history lengths for equality since a foreign exchange may trade on US holidays
-    //   * We can't compare the last trade date in the histories for the same reason
     sectorInfo: state => ticker => {
       return state.sectors[ticker] || null
     },
 
-    stillActivelyTrading: state => ticker => {
-      const tradingDayCount = state.history['^dji']?.history?.length ?? 0
-      const tickerTradingDayCount = state.history[ticker]?.history?.length ?? 0
-      if (tradingDayCount === 0 || tickerTradingDayCount === 0) {
-        return false
-      }
-      const lastUSTradingDate = state.history['^dji'].history[tradingDayCount - 1].date
-      const lastTickerTradingDate = state.history[ticker].history[tickerTradingDayCount - 1].date
-      return lastTickerTradingDate >= lastUSTradingDate
-    },
+    stillActivelyTrading: state => ticker => isActivelyTrading(state, ticker),
   },
 })
