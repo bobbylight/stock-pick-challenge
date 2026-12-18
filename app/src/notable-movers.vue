@@ -49,48 +49,47 @@ const props = defineProps({
 
 const MINIMUM_MOVE_COUNT = 3
 
-const notableMovesUp = computed(() => {
-  const movedUp = []
+/**
+ * Returns the ticker's current streak of consecutive daily closes moving in one direction,
+ * or null if it's shorter than MINIMUM_MOVE_COUNT trading days.
+ *
+ * @param history The ticker's price history.
+ * @param isMove Returns whether a day's close continues the streak, given it and the prior close.
+ */
+const getStreak = (history, isMove) => {
+  const last = history.length - 1
+  let day = last
+  while (day > 0 && isMove(parseFloat(history[day].close), parseFloat(history[day - 1].close))) {
+    day--
+  }
 
+  const dayCount = last - day
+  if (dayCount < MINIMUM_MOVE_COUNT) {
+    return null
+  }
+  const percentage = (history[last].close - history[day].close) / history[day].close
+  return { dayCount, percentage }
+}
+
+const getNotableMoves = isMove => {
+  const moves = []
   props.userData.positions.forEach(position => {
     const ticker = position.ticker
-    const history = store.history[ticker].history
-
-    let day = history.length - 1
-    while (day > 0 && parseFloat(history[day].close) > parseFloat(history[day - 1].close)) {
-      day--
-    }
-    console.log(`For ${ticker}, day stops at ${day} - ${history[day].close} <= ${history[day - 1]?.close}`)
-    if (day <= history.length - 1 - MINIMUM_MOVE_COUNT) {
-      const dayCount = history.length - 1 - day
-      const percentage = (history[history.length - 1].close - history[day].close) / history[day].close
-      movedUp.push({ ticker, dayCount, percentage })
+    const streak = getStreak(store.history[ticker].history, isMove)
+    if (streak) {
+      moves.push({ ticker, ...streak })
     }
   })
+  return moves
+}
 
-  return movedUp.sort((a, b) => b.percentage - a.percentage) // Never overflows
-})
+// Largest gain first
+const notableMovesUp = computed(() => getNotableMoves((close, prevClose) => close > prevClose)
+  .sort((a, b) => b.percentage - a.percentage))
 
-const notableMovesDown = computed(() => {
-  const movedDown = []
-
-  props.userData.positions.forEach(position => {
-    const ticker = position.ticker
-    const history = store.history[ticker].history
-
-    let day = history.length - 1
-    while (day > 0 && parseFloat(history[day].close) < parseFloat(history[day - 1].close)) {
-      day--
-    }
-    if (day < history.length - 1 - MINIMUM_MOVE_COUNT) {
-      const dayCount = history.length - 1 - day
-      const percentage = (history[history.length - 1].close - history[day].close) / history[day].close
-      movedDown.push({ ticker, dayCount, percentage })
-    }
-  })
-
-  return movedDown
-})
+// Largest loss first
+const notableMovesDown = computed(() => getNotableMoves((close, prevClose) => close < prevClose)
+  .sort((a, b) => a.percentage - b.percentage))
 
 const getAmountDeltaClass = value => getPrimaryDeltaClass(value)
 </script>
