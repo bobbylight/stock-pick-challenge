@@ -21,6 +21,11 @@ const dir = '/tmp/html'
 
 const files = fs.readdirSync(dir).sort()
 
+// Tickers we couldn't get usable data for. Any of these fails the run rather than
+// writing incomplete data, since downstream portfolio histories silently skip days
+// with missing prices.
+const errors = []
+
 for (const file of files) {
 
     // Initialize the history entry to an empty array
@@ -47,7 +52,7 @@ for (const file of files) {
             const buyoutData = JSON.parse(fs.readFileSync(buyoutFile, {encoding: 'utf8', flag: 'r'}))
             history[ticker].history = buyoutData.history
         } else {
-            console.warn(`[warn]: file has no historical data: ${dir}/${file}`)
+            errors.push(`${ticker}: no history table found in ${dir}/${file}, and no buyout data file exists`)
         }
         continue
     }
@@ -63,16 +68,36 @@ for (const file of files) {
             return
         }
 
-        history[ticker].history.unshift({
-            date: new Date(tds[0].text).toISOString().substring(0, 10),
+        const date = new Date(tds[0].text)
+        const record = {
+            date: Number.isNaN(date.getTime()) ? null : date.toISOString().substring(0, 10),
             open: parseFloat(tds[1].text.replaceAll(',', '')),
             high: parseFloat(tds[2].text.replaceAll(',', '')),
             low: parseFloat(tds[3].text.replaceAll(',', '')),
             close: parseFloat(tds[4].text.replaceAll(',', '')),
             'adj close': parseFloat(tds[5].text.replaceAll(',', '')),
+            // Can legitimately be missing ("-"), e.g. for some indexes
             volume: parseFloat(tds[6].text.replaceAll(',', '')),
-        })
+        }
+
+        // The date and close prices are what portfolio values are computed from
+        if (!record.date || !Number.isFinite(record.close) || !Number.isFinite(record['adj close'])) {
+            errors.push(`${ticker}: unparseable row: ${tds.map(td => td.text.trim()).join(' | ')}`)
+            return
+        }
+
+        history[ticker].history.unshift(record)
     })
 
-    fs.writeFileSync('/tmp/ticker-history.json', JSON.stringify(history, null, 2))
+    if (!history[ticker].history.length) {
+        errors.push(`${ticker}: history table in ${dir}/${file} has no price rows`)
+    }
 }
+
+if (errors.length) {
+    console.error(`[error]: couldn't get usable history for ${errors.length} ticker(s), not writing ticker history:`)
+    errors.forEach(error => console.error(`  ${error}`))
+    process.exit(1)
+}
+
+fs.writeFileSync('/tmp/ticker-history.json', JSON.stringify(history, null, 2))
