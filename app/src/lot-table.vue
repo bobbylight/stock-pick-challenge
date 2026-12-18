@@ -3,8 +3,6 @@
     class="lot-table"
     :headers="headers"
     :items="items"
-    :single-expand="true"
-    item-key="name"
     density="comfortable"
     :items-per-page="100"
   >
