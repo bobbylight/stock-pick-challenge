@@ -148,6 +148,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useStore } from '@/store'
 import { useInView } from '@/composables/useInView'
+import { getMarketDailyChange } from '@/utils'
 import { mdiCog } from '@mdi/js'
 import ComparisonChart from '../comparison-chart.vue'
 import DateRangeSelector from '@/date-range-selector.vue'
@@ -188,10 +189,8 @@ const dailyChangeSubtitle = computed(() => {
     return (curr - prev) / prev
   })
 
-  const djiHistory = store.history['^dji']?.history
-  const marketChange = djiHistory?.length >= 2
-    ? (djiHistory[djiHistory.length - 1].close - djiHistory[djiHistory.length - 2].close) / djiHistory[djiHistory.length - 2].close
-    : 0
+  // Must match the market index shown in the Daily Change chart
+  const marketChange = getMarketDailyChange(store.history)
 
   const [name0, name1] = userInfos.value.map(u => u.name)
 
