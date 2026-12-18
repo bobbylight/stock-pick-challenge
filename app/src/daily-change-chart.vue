@@ -15,6 +15,7 @@ import Chart from 'chart.js/auto'
 import { percentage } from './app-filters'
 import { tickColor, gridColor } from './chart-animation'
 import { useStore } from '@/store'
+import { getMarketDailyChange } from '@/utils'
 
 const vuetifyTheme = useTheme()
 const store = useStore()
@@ -40,13 +41,7 @@ const computeLatestChange = userIndex => {
   return (curr - prev) / prev
 }
 
-const computeMarketChange = () => {
-  const gspcHistory = store.history['^gspc']?.history
-  if (!gspcHistory || gspcHistory.length < 2) return 0
-  const prev = gspcHistory[gspcHistory.length - 2].close
-  const curr = gspcHistory[gspcHistory.length - 1].close
-  return (curr - prev) / prev
-}
+const computeMarketChange = () => getMarketDailyChange(store.history)
 
 const barColor = value => value >= 0 ? GREEN : RED
 
